@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parametric Roller CAD Designer — GEZE ECdrive STL Generator</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0b0f17;
+      color: #e2e8f0;
+      overflow: hidden;
+      user-select: none;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Custom range slider styling */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+      transition: transform 0.1s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+      background: #7dd3fc;
+    }
+
+    /* Custom scrollbar for sidebar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col md:flex-row overflow-hidden">
+
+  <!-- LEFT / CENTER 3D VIEWPORT AREA -->
+  <div id="viewport-wrapper" class="relative flex-1 h-[58vh] md:h-full bg-[#090d14] overflow-hidden">
+    <!-- Three.js Canvas Container -->
+    <div id="canvas-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+    <!-- Top-Left Viewport Header & Quick View Toggles -->
+    <div class="absolute top-3 left-3 right-3 md:right-auto flex flex-wrap items-center gap-2 pointer-events-none z-10">
+      <div class="pointer-events-auto bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl px-3.5 py-2 shadow-xl flex items-center gap-3">
+        <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></div>
+        <div>
+          <h1 class="text-xs sm:text-sm font-semibold text-slate-100 tracking-tight">Parametric Roller CAD</h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">Click &amp; drag glowing rings in 3D or nodes on the 2D profile</p>
+        </div>
+      </div>
+
+      <!-- View Mode Buttons -->
+      <div class="pointer-events-auto bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl p-1 shadow-xl flex items-center gap-1">
+        <button id="btn-bearing" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition" title="Toggle 6202RS Bearing Fit Preview">
+          6202RS Bearing
+        </button>
+        <button id="btn-cutaway" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition" title="Toggle Half Cross-Section Cut">
+          Cut View
+        </button>
+        <button id="btn-wireframe" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition" title="Toggle Mesh Wireframe">
+          Wireframe
+        </button>
+        <button id="btn-reset-cam" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition" title="Reset Camera Angle">
+          Reset View
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive 2D Cross-Section Profile Editor Overlay -->
+    <div id="profile-overlay" class="absolute bottom-3 left-3 bg-slate-900/92 backdrop-blur-md border border-slate-700/80 rounded-2xl p-3 shadow-2xl z-10 w-[260px] sm:w-[300px]">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7"/></svg>
+          2D Profile Editor
+        </span>
+        <span id="profile-active-label" class="mono text-[11px] text-amber-300 font-medium">Drag any node</span>
+      </div>
+      <canvas id="profile-canvas" class="w-full h-[155px] sm:h-[175px] rounded-xl bg-slate-950/90 border border-slate-800 cursor-crosshair block"></canvas>
+      <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 mono">
+        <span>Axis: Z (Center)</span>
+        <span id="live-dims-badge" class="text-slate-300">Ø50.0 × Ø35.2 × 18.0 mm</span>
+      </div>
+    </div>
+
+    <!-- Floating Cursor Readout Badge while dragging in 3D or 2D -->
+    <div id="drag-tooltip" class="hidden fixed pointer-events-none z-50 bg-slate-950/95 border border-cyan-400 text-cyan-200 px-3 py-1.5 rounded-lg shadow-2xl mono text-xs font-semibold whitespace-nowrap">
+      Outer Ø: 50.00 mm
+    </div>
+  </div>
+
+  <!-- RIGHT-HAND CAD PARAMETER & EXPORT SIDEBAR -->
+  <aside class="w-full md:w-[370px] lg:w-[400px] h-[42vh] md:h-full bg-slate-900 border-t md:border-t-0 md:border-l border-slate-800 flex flex-col z-20">
+    <!-- Sidebar Header & Presets -->
+    <div class="p-3.5 border-b border-slate-800 bg-slate-900/95">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Presets</span>
+        <span id="mesh-stats" class="mono text-[11px] text-slate-400">64,800 tris · 3.24 MB</span>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <button data-preset="geze50" class="preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 transition">
+          GEZE 50×18
+        </button>
+        <button data-preset="geze51" class="preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">
+          GEZE 51×15
+        </button>
+        <button data-preset="deep" class="preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition">
+          Deep Groove
+        </button>
+      </div>
+    </div>
+
+    <!-- Scrollable Parameters List -->
+    <div id="controls-container" class="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <!-- Parameter cards are injected dynamically by JS and kept in two-way sync -->
+    </div>
+
+    <!-- Mesh Resolution & Export Footer -->
+    <div class="p-3.5 border-t border-slate-800 bg-slate-950/80 space-y-3">
+      <div class="grid grid-cols-2 gap-2.5">
+        <div>
+          <label class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Circle Smoothness</span>
+            <span id="val-radial" class="mono text-slate-200">180</span>
+          </label>
+          <input id="input-radial" type="range" min="48" max="256" step="12" value="180" class="w-full" />
+        </div>
+        <div>
+          <label class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>Curve Smoothness</span>
+            <span id="val-profile" class="mono text-slate-200">120</span>
+          </label>
+          <input id="input-profile" type="range" min="36" max="180" step="12" value="120" class="w-full" />
+        </div>
+      </div>
+
+      <button id="btn-export-stl" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 active:scale-[0.99] text-slate-950 font-bold text-sm shadow-lg shadow-cyan-500/20 flex items-center justify-center gap-2 transition cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+        </svg>
+        Download Binary .STL File
+      </button>
+    </div>
+  </aside>
+
+  <!-- Custom Non-Blocking Toast Message Box -->
+  <div id="toast-box" class="hidden fixed bottom-5 right-5 md:right-[420px] z-50 bg-emerald-950/95 border border-emerald-500/60 text-emerald-200 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toast-text">STL exported successfully!</span>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // 1. PARAMETRIC STATE & METADATA DEFINITIONS
+      // =========================================================================
+      const PARAM_DEFS = [
+        {
+          key: "outerDiameter",
+          label: "Outer Rim Diameter",
+          unit: "mm",
+          min: 20.0,
+          max: 100.0,
+          step: 0.05,
+          color: "#38bdf8",
+          hex: 0x38bdf8,
+          desc: "Top & bottom outer flange diameter"
+        },
+        {
+          key: "innerDiameter",
+          label: "Inner Bore Hole",
+          unit: "mm",
+          min: 6.0,
+          max: 80.0,
+          step: 0.05,
+          color: "#f59e0b",
+          hex: 0xf59e0b,
+          desc: "35.0 mm = 6202RS bearing (use 35.15–35.25 for 3D print)"
+        },
+        {
+          key: "grooveDiameter",
+          label: "Middle Groove Diameter",
+          unit: "mm",
+          min: 12.0,
+          max: 96.0,
+          step: 0.05,
+          color: "#22d3ee",
+          hex: 0x22d3ee,
+          desc: "Narrowest diameter at the center of the track groove"
+        },
+        {
+          key: "height",
+          label: "Total Height / Width",
+          unit: "mm",
+          min: 4.0,
+          max: 60.0,
+          step: 0.05,
+          color: "#a78bfa",
+          hex: 0xa78bfa,
+          desc: "Total axial thickness along Z axis"
+        },
+        {
+          key: "rimFillet",
+          label: "Outer Edge Roundness",
+          unit: "mm",
+          min: 0.05,
+          max: 6.0,
+          step: 0.05,
+          color: "#34d399",
+          hex: 0x34d399,
+          desc: "Fillet radius on top & bottom outer rim edges"
+        },
+        {
+          key: "boreFillet",
+          label: "Inner Hole Roundness",
+          unit: "mm",
+          min: 0.05,
+          max: 5.0,
+          step: 0.05,
+          color: "#fb7185",
+          hex: 0xfb7185,
+          desc: "Fillet radius on inner bearing hole edges"
+        },
+        {
+          key: "grooveCurve",
+          label: "Groove Curve Tension",
+          unit: "",
+          min: 0.4,
+          max: 2.2,
+          step: 0.05,
+          color: "#f472b6",
+          hex: 0xf472b6,
+          desc: "1.0 = smooth cosine arc; <1 = wider rim; >1 = deeper U-pocket"
+        }
+      ];
+
+      const PRESETS = {
+        geze50: {
+          outerDiameter: 50.0,
+          innerDiameter: 35.2,
+          grooveDiameter: 40.5,
+          height: 18.0,
+          rimFillet: 1.6,
+          boreFillet: 0.8,
+          grooveCurve: 1.0
+        },
+        geze51: {
+          outerDiameter: 51.0,
+          innerDiameter: 35.2,
+          grooveDiameter: 42.0,
+          height: 15.0,
+          rimFillet: 1.4,
+          boreFillet: 0.7,
+          grooveCurve: 1.0
+        },
+        deep: {
+          outerDiameter: 50.0,
+          innerDiameter: 35.2,
+          grooveDiameter: 38.5,
+          height: 18.0,
+          rimFillet: 2.0,
+          boreFillet: 1.0,
+          grooveCurve: 0.85
+        }
+      };
+
+      const state = {
+        ...PRESETS.geze50,
+        radialSegments: 180,
+        profilePoints: 120,
+        showBearing: true,
+        cutawayView: false,
+        wireframe: false,
+        activeKey: null,
+        hoverKey: null
+      };
+
+      // =========================================================================
+      // 2. CONSTRAINT GUARD & CLOSED CROSS-SECTION PROFILE GENERATOR
+      // =========================================================================
+      function clampAndConstrainState() {
+        state.outerDiameter = Math.max(20, Math.min(100, Number(state.outerDiameter)));
+        state.innerDiameter = Math.max(6, Math.min(state.outerDiameter - 3.0, Number(state.innerDiameter)));
+        state.grooveDiameter = Math.max(
+          state.innerDiameter + 1.6,
+          Math.min(state.outerDiameter - 0.2, Number(state.grooveDiameter))
+        );
+        state.height = Math.max(4.0, Math.min(60.0, Number(state.height)));
+
+        const rOut = state.outerDiameter / 2;
+        const rIn = state.innerDiameter / 2;
+        const rGroove = state.grooveDiameter / 2;
+        const halfH = state.height / 2;
+
+        const maxRimFillet = Math.max(0.05, Math.min(6.0, halfH * 0.42, (rOut - rGroove) * 0.85, (rOut - rIn) * 0.45));
+        state.rimFillet = Math.max(0.05, Math.min(maxRimFillet, Number(state.rimFillet)));
+
+        const maxBoreFillet = Math.max(0.05, Math.min(5.0, halfH * 0.35, (rOut - rIn) * 0.35));
+        state.boreFillet = Math.max(0.05, Math.min(maxBoreFillet, Number(state.boreFillet)));
+
+        state.grooveCurve = Math.max(0.4, Math.min(2.2, Number(state.grooveCurve)));
+      }
+
+      /**
+       * Computes the closed 2D cross-section loop (r, z) in counter-clockwise order.
+       * Identical math is used for both real-time Three.js preview and binary STL export.
+       */
+      function buildProfileLoop(profileCount) {
+        clampAndConstrainState();
+        const rOut = state.outerDiameter / 2;
+        const rIn = state.innerDiameter / 2;
+        const rGroove = state.grooveDiameter / 2;
+        const halfH = state.height / 2;
+        const rf = state.rimFillet;
+        const bf = state.boreFillet;
+        const curvePow = state.grooveCurve;
+
+        const rList = [];
+        const zList = [];
+
+        // 1. Outer spool wall from bottom rim edge (-halfH + rf) to top rim edge (+halfH - rf)
+        const nOuter = Math.max(24, Math.floor(profileCount * 0.45));
+        const zSpan = Math.max(1e-4, halfH - rf);
+        for (let i = 0; i < nOuter; i++) {
+          const frac = i / (nOuter - 1);
+          const z = -zSpan + 2 * zSpan * frac;
+          const u = z / zSpan; // [-1, +1]
+          const baseCos = 0.5 * (1.0 - Math.cos(Math.PI * u)); // 0 at center, 1 at rims
+          const shaped = Math.pow(Math.max(0, baseCos), curvePow);
+          const r = rGroove + (rOut - rGroove) * shaped;
+          rList.push(r);
+          zList.push(z);
+        }
+
+        // 2. Top-outer fillet arc from (rOut, halfH - rf) around to (rOut - rf, halfH)
+        const nArc = Math.max(8, Math.floor(profileCount * 0.1));
+        for (let i = 1; i <= nArc; i++) {
+          const ang = (i / nArc) * (Math.PI / 2);
+          rList.push((rOut - rf) + rf * Math.cos(ang));
+          zList.push((halfH - rf) + rf * Math.sin(ang));
+        }
+
+        // 3. Top flat face from (rOut - rf, halfH) inward to (rIn + bf, halfH)
+        const nFlat = Math.max(6, Math.floor(profileCount * 0.08));
+        for (let i = 1; i < nFlat; i++) {
+          const frac = i / nFlat;
+          rList.push((rOut - rf) + ((rIn + bf) - (rOut - rf)) * frac);
+          zList.push(halfH);
+        }
+
+        // 4. Top-inner fillet arc from (rIn + bf, halfH) down to (rIn, halfH - bf)
+        for (let i = 0; i <= nArc; i++) {
+          const ang = Math.PI / 2 + (i / nArc) * (Math.PI / 2);
+          rList.push((rIn + bf) + bf * Math.cos(ang));
+          zList.push((halfH - bf) + bf * Math.sin(ang));
+        }
+
+        // 5. Inner bore wall from (rIn, halfH - bf) down to (rIn, -halfH + bf)
+        const nInner = Math.max(10, Math.floor(profileCount * 0.12));
+        for (let i = 1; i < nInner; i++) {
+          const frac = i / nInner;
+          rList.push(rIn);
+          zList.push((halfH - bf) - 2 * (halfH - bf) * frac);
+        }
+
+        // 6. Bottom-inner fillet arc from (rIn, -halfH + bf) to (rIn + bf, -halfH)
+        for (let i = 0; i <= nArc; i++) {
+          const ang = Math.PI + (i / nArc) * (Math.PI / 2);
+          rList.push((rIn + bf) + bf * Math.cos(ang));
+          zList.push((-halfH + bf) + bf * Math.sin(ang));
+        }
+
+        // 7. Bottom flat face from (rIn + bf, -halfH) outward to (rOut - rf, -halfH)
+        for (let i = 1; i < nFlat; i++) {
+          const frac = i / nFlat;
+          rList.push((rIn + bf) + ((rOut - rf) - (rIn + bf)) * frac);
+          zList.push(-halfH);
+        }
+
+        // 8. Bottom-outer fillet arc from (rOut - rf, -halfH) up to (rOut, -halfH + rf)
+        for (let i = 0; i < nArc; i++) {
+          const ang = 1.5 * Math.PI + (i / nArc) * (Math.PI / 2);
+          rList.push((rOut - rf) + rf * Math.cos(ang));
+          zList.push((-halfH + rf) + rf * Math.sin(ang));
+        }
+
+        return { rLoop: rList, zLoop: zList };
+      }
+
+      // =========================================================================
+      // 3. THREE.JS 3D SCENE, ROLLER MESH, 6202RS BEARING & INTERACTIVE RINGS
+      // =========================================================================
+      const container = document.getElementById("canvas-container");
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x090d14);
+
+      const camera = new THREE.PerspectiveCamera(
+        38,
+        container.clientWidth / Math.max(1, container.clientHeight),
+        0.1,
+        1000
+      );
+      camera.position.set(58, 44, 62);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.localClippingEnabled = true;
+      container.appendChild(renderer.domElement);
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.07;
+      controls.minDistance = 20;
+      controls.maxDistance = 260;
+
+      // Studio Lighting
+      const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.85);
+      scene.add(hemiLight);
+
+      const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.95);
+      dirLight1.position.set(45, 70, 50);
+      scene.add(dirLight1);
+
+      const dirLight2 = new THREE.DirectionalLight(0x38bdf8, 0.45);
+      dirLight2.position.set(-55, -35, -40);
+      scene.add(dirLight2);
+
+      // Build Plate Grid (oriented in X-Z horizontal plane, roller axis along Y in Three.js)
+      const gridHelper = new THREE.GridHelper(140, 28, 0x334155, 0x172033);
+      gridHelper.position.y = -25;
+      scene.add(gridHelper);
+
+      // Half-cut clipping plane for Cross-Section Cut View
+      const cutPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+
+      // Roller Mesh Group (Three.js Y-up corresponds to axial Z in STL)
+      const rollerGroup = new THREE.Group();
+      scene.add(rollerGroup);
+
+      const rollerMaterial = new THREE.MeshStandardMaterial({
+        color: 0x0d9488,
+        roughness: 0.34,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        clippingPlanes: []
+      });
+
+      let rollerMesh = new THREE.Mesh(new THREE.BufferGeometry(), rollerMaterial);
+      rollerGroup.add(rollerMesh);
+
+      // Ghosted 6202RS Reference Bearing (35mm OD x 15mm ID x 11mm W)
+      const bearingGroup = new THREE.Group();
+      scene.add(bearingGroup);
+
+      function buildBearingReference() {
+        // Outer race (OD 35mm, ID 29mm, W 11mm)
+        const steelMat = new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          metalness: 0.82,
+          roughness: 0.25,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false
+        });
+        const sealMat = new THREE.MeshStandardMaterial({
+          color: 0x2563eb,
+          roughness: 0.5,
+          transparent: true,
+          opacity: 0.5,
+          depthWrite: false
+        });
+
+        function makeHollowCylinder(rOuter, rInner, h, mat) {
+          const shape = new THREE.Shape();
+          shape.absarc(0, 0, rOuter, 0, Math.PI * 2, false);
+          const hole = new THREE.Path();
+          hole.absarc(0, 0, rInner, 0, Math.PI * 2, true);
+          shape.holes.push(hole);
+          const geo = new THREE.ExtrudeGeometry(shape, {
+            depth: h,
+            bevelEnabled: false,
+            curveSegments: 72
+          });
+          geo.translate(0, 0, -h / 2);
+          geo.rotateX(Math.PI / 2); // Align axis along Y
+          return new THREE.Mesh(geo, mat);
+        }
+
+        bearingGroup.add(makeHollowCylinder(17.5, 14.5, 11.0, steelMat)); // Outer steel ring
+        bearingGroup.add(makeHollowCylinder(11.0, 7.5, 11.0, steelMat));  // Inner steel ring
+        bearingGroup.add(makeHollowCylinder(14.5, 11.0, 10.2, sealMat));  // Blue 2RS rubber seal
+      }
+      buildBearingReference();
+
+      // =========================================================================
+      // 4. INTERACTIVE 3D EDGE HANDLES (GLOWING RINGS ON THE ROLLER)
+      // =========================================================================
+      const handleMeshes = {};
+      const handleGroup = new THREE.Group();
+      scene.add(handleGroup);
+
+      const HANDLE_KEYS = [
+        "outerDiameter",
+        "innerDiameter",
+        "grooveDiameter",
+        "height",
+        "rimFillet",
+        "boreFillet"
+      ];
+
+      HANDLE_KEYS.forEach((key) => {
+        const def = PARAM_DEFS.find((d) => d.key === key);
+        const geo = new THREE.TorusGeometry(25, 0.42, 16, 120);
+        geo.rotateX(Math.PI / 2);
+        const mat = new THREE.MeshBasicMaterial({
+          color: def.hex,
+          transparent: true,
+          opacity: 0.55
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.userData.paramKey = key;
+        handleGroup.add(mesh);
+        handleMeshes[key] = mesh;
+      });
+
+      function update3DHandlePositions() {
+        const rOut = state.outerDiameter / 2;
+        const rIn = state.innerDiameter / 2;
+        const rGroove = state.grooveDiameter / 2;
+        const halfH = state.height / 2;
+        const rf = state.rimFillet;
+        const bf = state.boreFillet;
+
+        const specs = {
+          outerDiameter: { r: rOut, y: halfH - rf, tube: 0.42 },
+          innerDiameter: { r: rIn, y: 0, tube: 0.38 },
+          grooveDiameter: { r: rGroove, y: 0, tube: 0.42 },
+          height: { r: (rOut + rIn) * 0.5, y: halfH, tube: 0.42 },
+          rimFillet: { r: rOut - rf * 0.3, y: halfH - rf * 0.3, tube: 0.34 },
+          boreFillet: { r: rIn + bf * 0.3, y: halfH - bf * 0.3, tube: 0.32 }
+        };
+
+        HANDLE_KEYS.forEach((key) => {
+          const mesh = handleMeshes[key];
+          const s = specs[key];
+          const isHighlighted = state.activeKey === key || state.hoverKey === key;
+          mesh.geometry.dispose();
+          const tubeR = isHighlighted ? s.tube * 1.65 : s.tube;
+          const newGeo = new THREE.TorusGeometry(Math.max(1, s.r), tubeR, 16, 128);
+          newGeo.rotateX(Math.PI / 2);
+          mesh.geometry = newGeo;
+          mesh.position.y = s.y;
+          mesh.material.opacity = isHighlighted ? 1.0 : 0.48;
+        });
+
+        gridHelper.position.y = -halfH - 0.1;
+      }
+
+      // =========================================================================
+      // 5. REBUILD 3D ROLLER GEOMETRY FROM CLOSED PROFILE LOOP
+      // =========================================================================
+      function rebuildRollerMesh() {
+        const { rLoop, zLoop } = buildProfileLoop(state.profilePoints);
+        const nProf = rLoop.length;
+        const nRad = state.radialSegments;
+
+        const positions = [];
+        const indices = [];
+
+        // Build vertex grid: Three.js X = r*cos(th), Y = z (axial), Z = r*sin(th)
+        for (let i = 0; i < nProf; i++) {
+          const r = rLoop[i];
+          const y = zLoop[i];
+          for (let j = 0; j < nRad; j++) {
+            const th = (j / nRad) * Math.PI * 2;
+            positions.push(r * Math.cos(th), y, r * Math.sin(th));
+          }
+        }
+
+        // Build closed quad triangles
+        for (let i = 0; i < nProf; i++) {
+          const iNext = (i + 1) % nProf;
+          for (let j = 0; j < nRad; j++) {
+            const jNext = (j + 1) % nRad;
+            const v00 = i * nRad + j;
+            const v10 = iNext * nRad + j;
+            const v11 = iNext * nRad + jNext;
+            const v01 = i * nRad + jNext;
+
+            indices.push(v00, v11, v10);
+            indices.push(v00, v01, v11);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+
+        rollerMesh.geometry.dispose();
+        rollerMesh.geometry = geo;
+
+        update3DHandlePositions();
+        draw2DProfile();
+        syncUIInputs();
+      }
+
+      // =========================================================================
+      // 6. INTERACTIVE 2D CROSS-SECTION PROFILE CANVAS (DRAGGABLE NODES)
+      // =========================================================================
+      const profileCanvas = document.getElementById("profile-canvas");
+      const pCtx = profileCanvas.getContext("2d");
+      let profileNodeCoords = []; // [{ key, x, y, label }]
+
+      function draw2DProfile() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rect = profileCanvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        profileCanvas.width = rect.width * dpr;
+        profileCanvas.height = rect.height * dpr;
+        pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const W = rect.width;
+        const H = rect.height;
+        pCtx.clearRect(0, 0, W, H);
+
+        // Background technical grid
+        pCtx.strokeStyle = "rgba(30, 41, 59, 0.55)";
+        pCtx.lineWidth = 1;
+        for (let gx = 16; gx < W; gx += 16) {
+          pCtx.beginPath(); pCtx.moveTo(gx, 0); pCtx.lineTo(gx, H); pCtx.stroke();
+        }
+        for (let gy = 16; gy < H; gy += 16) {
+          pCtx.beginPath(); pCtx.moveTo(0, gy); pCtx.lineTo(W, gy); pCtx.stroke();
+        }
+
+        const rOut = state.outerDiameter / 2;
+        const rIn = state.innerDiameter / 2;
+        const rGroove = state.grooveDiameter / 2;
+        const halfH = state.height / 2;
+
+        // Coordinate mapping: left edge of canvas = centerline (r = 0)
+        const marginLeft = 22;
+        const marginRight = 24;
+        const marginY = 22;
+        const maxRDisplay = Math.max(rOut * 1.15, 30);
+        const maxHDisplay = Math.max(halfH * 1.35, 13);
+
+        const scaleR = (W - marginLeft - marginRight) / maxRDisplay;
+        const scaleZ = (H - marginY * 2) / (2 * maxHDisplay);
+        const scale = Math.min(scaleR, scaleZ);
+
+        const toCanvasX = (r) => marginLeft + r * scale;
+        const toCanvasY = (z) => H / 2 - z * scale;
+
+        // Centerline (r = 0)
+        pCtx.strokeStyle = "#475569";
+        pCtx.setLineDash([4, 3]);
+        pCtx.beginPath();
+        pCtx.moveTo(marginLeft, 6);
+        pCtx.lineTo(marginLeft, H - 6);
+        pCtx.stroke();
+        pCtx.setLineDash([]);
+
+        // Ghosted 6202RS bearing cross-section if enabled
+        if (state.showBearing) {
+          pCtx.fillStyle = "rgba(245, 158, 11, 0.14)";
+          pCtx.strokeStyle = "rgba(245, 158, 11, 0.55)";
+          pCtx.lineWidth = 1;
+          const bx1 = toCanvasX(7.5);
+          const bx2 = toCanvasX(17.5);
+          const by1 = toCanvasY(5.5);
+          const by2 = toCanvasY(-5.5);
+          pCtx.fillRect(bx1, by1, bx2 - bx1, by2 - by1);
+          pCtx.strokeRect(bx1, by1, bx2 - bx1, by2 - by1);
+        }
+
+        // Draw cross-section polygon
+        const { rLoop, zLoop } = buildProfileLoop(120);
+        pCtx.beginPath();
+        for (let i = 0; i < rLoop.length; i++) {
+          const cx = toCanvasX(rLoop[i]);
+          const cy = toCanvasY(zLoop[i]);
+          if (i === 0) pCtx.moveTo(cx, cy);
+          else pCtx.lineTo(cx, cy);
+        }
+        pCtx.closePath();
+        pCtx.fillStyle = "rgba(20, 184, 166, 0.28)";
+        pCtx.fill();
+        pCtx.strokeStyle = "#2dd4bf";
+        pCtx.lineWidth = 2;
+        pCtx.stroke();
+
+        // Compute interactive handle nodes on the 2D cross-section
+        profileNodeCoords = [
+          {
+            key: "outerDiameter",
+            x: toCanvasX(rOut),
+            y: toCanvasY(halfH - state.rimFillet),
+            color: "#38bdf8",
+            short: `OD ${state.outerDiameter.toFixed(1)}`
+          },
+          {
+            key: "grooveDiameter",
+            x: toCanvasX(rGroove),
+            y: toCanvasY(0),
+            color: "#22d3ee",
+            short: `Grv ${state.grooveDiameter.toFixed(1)}`
+          },
+          {
+            key: "innerDiameter",
+            x: toCanvasX(rIn),
+            y: toCanvasY(0),
+            color: "#f59e0b",
+            short: `ID ${state.innerDiameter.toFixed(1)}`
+          },
+          {
+            key: "height",
+            x: toCanvasX((rOut + rIn) * 0.5),
+            y: toCanvasY(halfH),
+            color: "#a78bfa",
+            short: `H ${state.height.toFixed(1)}`
+          },
+          {
+            key: "rimFillet",
+            x: toCanvasX(rOut - state.rimFillet * 0.35),
+            y: toCanvasY(halfH - state.rimFillet * 0.35),
+            color: "#34d399",
+            short: `R ${state.rimFillet.toFixed(1)}`
+          },
+          {
+            key: "boreFillet",
+            x: toCanvasX(rIn + state.boreFillet * 0.35),
+            y: toCanvasY(halfH - state.boreFillet * 0.35),
+            color: "#fb7185",
+            short: `r ${state.boreFillet.toFixed(1)}`
+          }
+        ];
+
+        // Store scale metadata for pointer drag mapping
+        profileCanvas._transformMeta = { scale, marginLeft, H };
+
+        // Draw handles
+        profileNodeCoords.forEach((node) => {
+          const active = state.activeKey === node.key || state.hoverKey === node.key;
+          pCtx.beginPath();
+          pCtx.arc(node.x, node.y, active ? 6.5 : 4.8, 0, Math.PI * 2);
+          pCtx.fillStyle = node.color;
+          pCtx.fill();
+          pCtx.lineWidth = 2;
+          pCtx.strokeStyle = active ? "#ffffff" : "#090d14";
+          pCtx.stroke();
+        });
+      }
+
+      // =========================================================================
+      // 7. POINTER DRAG INTERACTION (3D EDGE RINGS + 2D PROFILE NODES)
+      // =========================================================================
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+      const dragTooltip = document.getElementById("drag-tooltip");
+      const profileActiveLabel = document.getElementById("profile-active-label");
+
+      let dragMode = null; // "3d" | "2d" | null
+      let dragStartClient = { x: 0, y: 0 };
+      let dragStartValue = 0;
+
+      function showTooltip(clientX, clientY, key) {
+        const def = PARAM_DEFS.find((d) => d.key === key);
+        if (!def) return;
+        const val = state[key].toFixed(2);
+        dragTooltip.textContent = `${def.label}: ${val} ${def.unit}`;
+        dragTooltip.style.left = `${Math.min(window.innerWidth - 210, clientX + 14)}px`;
+        dragTooltip.style.top = `${Math.max(12, clientY - 34)}px`;
+        dragTooltip.classList.remove("hidden");
+        profileActiveLabel.textContent = `${def.label}: ${val}${def.unit}`;
+      }
+
+      function hideTooltip() {
+        dragTooltip.classList.add("hidden");
+      }
+
+      function updateRaycaster(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+      }
+
+      // 3D Viewport Pointer Down / Move / Up
+      renderer.domElement.addEventListener("pointerdown", (e) => {
+        updateRaycaster(e.clientX, e.clientY);
+        const hits = raycaster.intersectObjects(Object.values(handleMeshes), false);
+        if (hits.length > 0) {
+          const key = hits[0].object.userData.paramKey;
+          state.activeKey = key;
+          dragMode = "3d";
+          dragStartClient = { x: e.clientX, y: e.clientY };
+          dragStartValue = state[key];
+          controls.enabled = false;
+          renderer.domElement.style.cursor = "ew-resize";
+          showTooltip(e.clientX, e.clientY, key);
+          update3DHandlePositions();
+          draw2DProfile();
+        }
+      });
+
+      window.addEventListener("pointermove", (e) => {
+        if (dragMode === "3d" && state.activeKey) {
+          const key = state.activeKey;
+          const dx = e.clientX - dragStartClient.x;
+          const dy = -(e.clientY - dragStartClient.y); // Up is positive
+
+          let delta = 0;
+          if (key === "height") {
+            delta = dy * 0.14;
+          } else if (key === "rimFillet" || key === "boreFillet") {
+            delta = (dx + dy) * 0.03;
+          } else {
+            // Radial diameters: dragging right/outward increases diameter
+            delta = dx * 0.16;
+          }
+
+          state[key] = Number((dragStartValue + delta).toFixed(2));
+          rebuildRollerMesh();
+          showTooltip(e.clientX, e.clientY, key);
+          return;
+        }
+
+        if (dragMode === "2d" && state.activeKey && profileCanvas._transformMeta) {
+          const key = state.activeKey;
+          const rect = profileCanvas.getBoundingClientRect();
+          const { scale, marginLeft, H } = profileCanvas._transformMeta;
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+
+          const rMouse = Math.max(2, (px - marginLeft) / scale);
+          const zMouse = (H / 2 - py) / scale;
+
+          if (key === "outerDiameter") {
+            state.outerDiameter = Number((rMouse * 2).toFixed(2));
+          } else if (key === "grooveDiameter") {
+            state.grooveDiameter = Number((rMouse * 2).toFixed(2));
+          } else if (key === "innerDiameter") {
+            state.innerDiameter = Number((rMouse * 2).toFixed(2));
+          } else if (key === "height") {
+            state.height = Number((Math.abs(zMouse) * 2).toFixed(2));
+          } else if (key === "rimFillet") {
+            const dist = Math.hypot((state.outerDiameter / 2) - rMouse, (state.height / 2) - zMouse);
+            state.rimFillet = Number(dist.toFixed(2));
+          } else if (key === "boreFillet") {
+            const dist = Math.hypot(rMouse - (state.innerDiameter / 2), (state.height / 2) - zMouse);
+            state.boreFillet = Number(dist.toFixed(2));
+          }
+
+          rebuildRollerMesh();
+          showTooltip(e.clientX, e.clientY, key);
+          return;
+        }
+
+        // Hover detection on 3D canvas when not dragging
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (
+          e.clientX >= rect.left &&
+          e.clientX <= rect.right &&
+          e.clientY >= rect.top &&
+          e.clientY <= rect.bottom
+        ) {
+          updateRaycaster(e.clientX, e.clientY);
+          const hits = raycaster.intersectObjects(Object.values(handleMeshes), false);
+          const nextHover = hits.length > 0 ? hits[0].object.userData.paramKey : null;
+          if (nextHover !== state.hoverKey) {
+            state.hoverKey = nextHover;
+            renderer.domElement.style.cursor = nextHover ? "pointer" : "grab";
+            update3DHandlePositions();
+            draw2DProfile();
+            if (nextHover) {
+              const def = PARAM_DEFS.find((d) => d.key === nextHover);
+              profileActiveLabel.textContent = `${def.label}: ${state[nextHover].toFixed(2)}${def.unit}`;
+            } else if (!state.activeKey) {
+              profileActiveLabel.textContent = "Drag any node";
+            }
+          }
+        }
+      });
+
+      window.addEventListener("pointerup", () => {
+        if (dragMode) {
+          dragMode = null;
+          state.activeKey = null;
+          controls.enabled = true;
+          renderer.domElement.style.cursor = "grab";
+          hideTooltip();
+          update3DHandlePositions();
+          draw2DProfile();
+        }
+      });
+
+      // 2D Profile Canvas Pointer Down & Hover
+      profileCanvas.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        const rect = profileCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        let closest = null;
+        let bestDist = 14;
+        profileNodeCoords.forEach((node) => {
+          const d = Math.hypot(node.x - mx, node.y - my);
+          if (d < bestDist) {
+            bestDist = d;
+            closest = node;
+          }
+        });
+
+        if (closest) {
+          state.activeKey = closest.key;
+          dragMode = "2d";
+          controls.enabled = false;
+          showTooltip(e.clientX, e.clientY, closest.key);
+          update3DHandlePositions();
+          draw2DProfile();
+        }
+      });
+
+      profileCanvas.addEventListener("pointermove", (e) => {
+        if (dragMode) return;
+        const rect = profileCanvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+
+        let closest = null;
+        let bestDist = 14;
+        profileNodeCoords.forEach((node) => {
+          const d = Math.hypot(node.x - mx, node.y - my);
+          if (d < bestDist) {
+            bestDist = d;
+            closest = node;
+          }
+        });
+
+        const nextHover = closest ? closest.key : null;
+        if (nextHover !== state.hoverKey) {
+          state.hoverKey = nextHover;
+          profileCanvas.style.cursor = nextHover ? "grab" : "crosshair";
+          update3DHandlePositions();
+          draw2DProfile();
+          if (nextHover) {
+            const def = PARAM_DEFS.find((d) => d.key === nextHover);
+            profileActiveLabel.textContent = `${def.label}: ${state[nextHover].toFixed(2)}${def.unit}`;
+          } else {
+            profileActiveLabel.textContent = "Drag any node";
+          }
+        }
+      });
+
+      // =========================================================================
+      // 8. BUILD RIGHT-HAND SIDEBAR PARAMETER CONTROLS & TWO-WAY SYNC
+      // =========================================================================
+      const controlsContainer = document.getElementById("controls-container");
+      const inputRefs = {};
+
+      PARAM_DEFS.forEach((def) => {
+        const card = document.createElement("div");
+        card.className =
+          "bg-slate-950/75 border border-slate-800/90 hover:border-slate-700 rounded-xl p-2.5 transition";
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${def.color}"></span>
+              <span class="text-xs font-medium text-slate-200 truncate">${def.label}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <input
+                type="number"
+                step="${def.step}"
+                min="${def.min}"
+                max="${def.max}"
+                value="${state[def.key].toFixed(2)}"
+                data-num="${def.key}"
+                class="mono w-[74px] bg-slate-900 border border-slate-700 focus:border-cyan-400 rounded-md px-2 py-0.5 text-right text-xs text-slate-100 outline-none"
+              />
+              <span class="mono text-[10px] text-slate-500 w-5">${def.unit}</span>
+            </div>
+          </div>
+          <input
+            type="range"
+            step="${def.step}"
+            min="${def.min}"
+            max="${def.max}"
+            value="${state[def.key]}"
+            data-slider="${def.key}"
+            class="w-full"
+          />
+          <p class="text-[10px] text-slate-500 mt-1 leading-tight">${def.desc}</p>
+        `;
+
+        card.addEventListener("pointerenter", () => {
+          state.hoverKey = def.key;
+          update3DHandlePositions();
+          draw2DProfile();
+        });
+        card.addEventListener("pointerleave", () => {
+          if (state.hoverKey === def.key) {
+            state.hoverKey = null;
+            update3DHandlePositions();
+            draw2DProfile();
+          }
+        });
+
+        controlsContainer.appendChild(card);
+
+        const numEl = card.querySelector(`[data-num="${def.key}"]`);
+        const sliderEl = card.querySelector(`[data-slider="${def.key}"]`);
+        inputRefs[def.key] = { numEl, sliderEl };
+
+        sliderEl.addEventListener("input", () => {
+          state[def.key] = parseFloat(sliderEl.value);
+          rebuildRollerMesh();
+        });
+
+        numEl.addEventListener("change", () => {
+          const parsed = parseFloat(numEl.value);
+          if (!Number.isNaN(parsed)) {
+            state[def.key] = parsed;
+            rebuildRollerMesh();
+          }
+        });
+      });
+
+      function syncUIInputs() {
+        PARAM_DEFS.forEach((def) => {
+          const refs = inputRefs[def.key];
+          if (!refs) return;
+          if (document.activeElement !== refs.numEl) {
+            refs.numEl.value = state[def.key].toFixed(2);
+          }
+          refs.sliderEl.value = state[def.key];
+        });
+
+        document.getElementById("live-dims-badge").textContent =
+          `Ø${state.outerDiameter.toFixed(1)} × Ø${state.innerDiameter.toFixed(1)} × ${state.height.toFixed(1)} mm`;
+
+        const { rLoop } = buildProfileLoop(state.profilePoints);
+        const triCount = rLoop.length * state.radialSegments * 2;
+        const sizeMB = ((84 + triCount * 50) / (1024 * 1024)).toFixed(2);
+        document.getElementById("mesh-stats").textContent =
+          `${triCount.toLocaleString()} tris · ${sizeMB} MB`;
+      }
+
+      // =========================================================================
+      // 9. VIEWPORT BUTTONS, PRESETS & RESOLUTION SLIDERS
+      // =========================================================================
+      const btnBearing = document.getElementById("btn-bearing");
+      btnBearing.addEventListener("click", () => {
+        state.showBearing = !state.showBearing;
+        bearingGroup.visible = state.showBearing;
+        btnBearing.className = state.showBearing
+          ? "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition"
+          : "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition";
+        draw2DProfile();
+      });
+
+      const btnCutaway = document.getElementById("btn-cutaway");
+      btnCutaway.addEventListener("click", () => {
+        state.cutawayView = !state.cutawayView;
+        rollerMaterial.clippingPlanes = state.cutawayView ? [cutPlane] : [];
+        btnCutaway.className = state.cutawayView
+          ? "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition"
+          : "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition";
+      });
+
+      const btnWireframe = document.getElementById("btn-wireframe");
+      btnWireframe.addEventListener("click", () => {
+        state.wireframe = !state.wireframe;
+        rollerMaterial.wireframe = state.wireframe;
+        btnWireframe.className = state.wireframe
+          ? "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition"
+          : "px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 hover:bg-slate-700 border border-transparent transition";
+      });
+
+      document.getElementById("btn-reset-cam").addEventListener("click", () => {
+        camera.position.set(58, 44, 62);
+        controls.target.set(0, 0, 0);
+        controls.update();
+      });
+
+      document.querySelectorAll(".preset-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const presetKey = btn.dataset.preset;
+          if (PRESETS[presetKey]) {
+            Object.assign(state, PRESETS[presetKey]);
+            rebuildRollerMesh();
+            showToast(`Loaded preset: ${btn.textContent.trim()}`);
+          }
+        });
+      });
+
+      const inputRadial = document.getElementById("input-radial");
+      const valRadial = document.getElementById("val-radial");
+      inputRadial.addEventListener("input", () => {
+        state.radialSegments = parseInt(inputRadial.value, 10);
+        valRadial.textContent = state.radialSegments;
+        rebuildRollerMesh();
+      });
+
+      const inputProfile = document.getElementById("input-profile");
+      const valProfile = document.getElementById("val-profile");
+      inputProfile.addEventListener("input", () => {
+        state.profilePoints = parseInt(inputProfile.value, 10);
+        valProfile.textContent = state.profilePoints;
+        rebuildRollerMesh();
+      });
+
+      // =========================================================================
+      // 10. WATERTIGHT BINARY .STL GENERATOR & DOWNLOADER
+      // =========================================================================
+      function showToast(msg) {
+        const box = document.getElementById("toast-box");
+        document.getElementById("toast-text").textContent = msg;
+        box.classList.remove("hidden");
+        clearTimeout(box._timer);
+        box._timer = setTimeout(() => box.classList.add("hidden"), 3200);
+      }
+
+      function exportBinarySTL() {
+        const { rLoop, zLoop } = buildProfileLoop(state.profilePoints);
+        const nProf = rLoop.length;
+        const nRad = state.radialSegments;
+
+        // Precompute revolved vertices (standard Z-up CAD coordinates: X, Y, Z)
+        const verts = new Float32Array(nProf * nRad * 3);
+        for (let i = 0; i < nProf; i++) {
+          const r = rLoop[i];
+          const z = zLoop[i];
+          for (let j = 0; j < nRad; j++) {
+            const th = (j / nRad) * Math.PI * 2;
+            const idx = (i * nRad + j) * 3;
+            verts[idx] = r * Math.cos(th);
+            verts[idx + 1] = r * Math.sin(th);
+            verts[idx + 2] = z;
+          }
+        }
+
+        const numTris = nProf * nRad * 2;
+        const tris = new Float32Array(numTris * 9);
+        let tPtr = 0;
+
+        function pushTri(i0, i1, i2) {
+          tris[tPtr++] = verts[i0];     tris[tPtr++] = verts[i0 + 1]; tris[tPtr++] = verts[i0 + 2];
+          tris[tPtr++] = verts[i1];     tris[tPtr++] = verts[i1 + 1]; tris[tPtr++] = verts[i1 + 2];
+          tris[tPtr++] = verts[i2];     tris[tPtr++] = verts[i2 + 1]; tris[tPtr++] = verts[i2 + 2];
+        }
+
+        for (let i = 0; i < nProf; i++) {
+          const iNext = (i + 1) % nProf;
+          for (let j = 0; j < nRad; j++) {
+            const jNext = (j + 1) % nRad;
+            const v00 = (i * nRad + j) * 3;
+            const v10 = (iNext * nRad + j) * 3;
+            const v11 = (iNext * nRad + jNext) * 3;
+            const v01 = (i * nRad + jNext) * 3;
+            pushTri(v00, v10, v11);
+            pushTri(v00, v11, v01);
+          }
+        }
+
+        // Verify signed volume to guarantee outward-facing normals
+        let signedVol = 0;
+        for (let t = 0; t < numTris; t++) {
+          const o = t * 9;
+          const ax = tris[o],     ay = tris[o + 1], az = tris[o + 2];
+          const bx = tris[o + 3], by = tris[o + 4], bz = tris[o + 5];
+          const cx = tris[o + 6], cy = tris[o + 7], cz = tris[o + 8];
+          const crossX = by * cz - bz * cy;
+          const crossY = bz * cx - bx * cz;
+          const crossZ = bx * cy - by * cx;
+          signedVol += ax * crossX + ay * crossY + az * crossZ;
+        }
+        const flipWinding = signedVol < 0;
+
+        // Allocate binary STL buffer: 80-byte header + 4-byte count + 50 bytes per triangle
+        const buffer = new ArrayBuffer(84 + numTris * 50);
+        const view = new DataView(buffer);
+        const headerStr = `GEZE Roller OD${state.outerDiameter.toFixed(1)} ID${state.innerDiameter.toFixed(1)} H${state.height.toFixed(1)}mm`;
+        for (let i = 0; i < 80; i++) {
+          view.setUint8(i, i < headerStr.length ? headerStr.charCodeAt(i) : 32);
+        }
+        view.setUint32(80, numTris, true);
+
+        let offset = 84;
+        for (let t = 0; t < numTris; t++) {
+          const o = t * 9;
+          const ax = tris[o],     ay = tris[o + 1], az = tris[o + 2];
+          let bx = tris[o + 3],   by = tris[o + 4], bz = tris[o + 5];
+          let cx = tris[o + 6],   cy = tris[o + 7], cz = tris[o + 8];
+
+          if (flipWinding) {
+            [bx, cx] = [cx, bx];
+            [by, cy] = [cy, by];
+            [bz, cz] = [cz, bz];
+          }
+
+          const e1x = bx - ax, e1y = by - ay, e1z = bz - az;
+          const e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
+          let nx = e1y * e2z - e1z * e2y;
+          let ny = e1z * e2x - e1x * e2z;
+          let nz = e1x * e2y - e1y * e2x;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          nx /= len; ny /= len; nz /= len;
+
+          view.setFloat32(offset, nx, true);      offset += 4;
+          view.setFloat32(offset, ny, true);      offset += 4;
+          view.setFloat32(offset, nz, true);      offset += 4;
+
+          view.setFloat32(offset, ax, true);      offset += 4;
+          view.setFloat32(offset, ay, true);      offset += 4;
+          view.setFloat32(offset, az, true);      offset += 4;
+
+          view.setFloat32(offset, bx, true);      offset += 4;
+          view.setFloat32(offset, by, true);      offset += 4;
+          view.setFloat32(offset, bz, true);      offset += 4;
+
+          view.setFloat32(offset, cx, true);      offset += 4;
+          view.setFloat32(offset, cy, true);      offset += 4;
+          view.setFloat32(offset, cz, true);      offset += 4;
+
+          view.setUint16(offset, 0, true);        offset += 2;
+        }
+
+        const blob = new Blob([buffer], { type: "application/octet-stream" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const filename = `roller_OD${state.outerDiameter.toFixed(1)}_ID${state.innerDiameter.toFixed(1)}_H${state.height.toFixed(1)}.stl`;
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+
+        showToast(`Downloaded ${filename} (${numTris.toLocaleString()} triangles)`);
+      }
+
+      document.getElementById("btn-export-stl").addEventListener("click", exportBinarySTL);
+
+      // =========================================================================
+      // 11. RESPONSIVE RESIZE & ANIMATION LOOP
+      // =========================================================================
+      function handleResize() {
+        const w = container.clientWidth;
+        const h = Math.max(1, container.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        draw2DProfile();
+      }
+      window.addEventListener("resize", handleResize);
+
+      function animate() {
+        requestAnimationFrame(animate);
+        controls.update();
+        renderer.render(scene, camera);
+      }
+
+      window.onload = function () {
+        rebuildRollerMesh();
+        handleResize();
+        animate();
+      };
+    })();
+  </script>
+</body>
+</html>
